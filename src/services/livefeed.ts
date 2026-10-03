@@ -232,9 +232,15 @@ export function startLiveFeedService(bot?: Telegraf<BotContext>) {
   botRef = bot ?? null;
   universe = buildUniverse();
   // Prime immediately so the live card has data on first page load.
-  processTicker('AAPL').catch(err => logger.warn('Live feed prime failed', { error: String(err) }));
+  if ((process.env.LIVE_FEED_ENABLED || 'true').toLowerCase() !== 'false') processTicker('AAPL').catch(err => logger.warn('Live feed prime failed', { error: String(err) }));
 
-  const task = cron.schedule('* * * * *', async () => {
+  // Each tick costs ~2 Yahoo calls, plus up to ~10 FMP calls when FMP_API_KEY is
+  // set (FMP is additionally capped by FMP_DAILY_LIMIT). Default 5 min keeps the
+  // unofficial Yahoo endpoints far from 429s; set LIVE_FEED_ENABLED=false to stop it.
+  const enabled = (process.env.LIVE_FEED_ENABLED || 'true').toLowerCase() !== 'false';
+  const every = Math.min(Math.max(parseInt(process.env.LIVE_FEED_INTERVAL_MINUTES || '5', 10) || 5, 1), 60);
+  const task = cron.schedule(every === 1 ? '* * * * *' : `*/${every} * * * *`, async () => {
+    if (!enabled) return;
     if (universe.length === 0) universe = buildUniverse();
     const ticker = universe[cursor % universe.length];
     cursor = (cursor + 1) % universe.length;
@@ -245,6 +251,6 @@ export function startLiveFeedService(bot?: Telegraf<BotContext>) {
     }
   });
 
-  logger.info('Live feed service started (1-min rotation)', { universeSize: universe.length });
+  logger.info('Live feed service started', { enabled, everyMinutes: every, universeSize: universe.length });
   return task;
 }

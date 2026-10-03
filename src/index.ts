@@ -142,7 +142,15 @@ async function main() {
     let botLaunched = false;
     while (launchRetries < maxLaunchRetries) {
       try {
-        await bot.launch();
+        // Telegraf 4.x: launch() only settles when polling STOPS. Resolve on the
+        // onLaunch callback instead so startup continues (command menu, signal
+        // handlers) and later polling failures are logged, not silently awaited.
+        await new Promise<void>((resolve, reject) => {
+          bot.launch(() => resolve()).catch((e) => {
+            reject(e);
+            logger.error('Telegram polling stopped', { error: e instanceof Error ? e.message : String(e) });
+          });
+        });
         botLaunched = true;
         break;
       } catch (launchErr) {
@@ -178,8 +186,9 @@ async function main() {
       logger.warn('Step 8: Bot launch failed or skipped. Web server is still running.');
     }
 
-    // Register command menu with Telegram (non-blocking, 5s timeout)
-    Promise.race([
+    // Register command menu with Telegram (non-blocking, 5s timeout).
+    // TELEGRAM_SET_COMMANDS=false leaves a menu managed via BotFather/Bot API untouched.
+    if ((process.env.TELEGRAM_SET_COMMANDS || 'true').toLowerCase() !== 'false') Promise.race([
       bot.telegram.setMyCommands([
         { command: 'start', description: 'Welcome message' },
         { command: 'help', description: 'Show all commands' },

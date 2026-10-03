@@ -10,7 +10,7 @@ function ensureDb() {
   if (!db) {
     fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
     db = new Database(DB_PATH);
-    db.pragma('journal_mode = WAL');
+    db.pragma(`journal_mode = ${process.env.SQLITE_JOURNAL_MODE || 'WAL'}`);
   }
   return db;
 }

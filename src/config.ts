@@ -52,6 +52,8 @@ export const config = {
   ollamaUrl: (process.env.OLLAMA_URL || '').replace(/\/$/, ''),
   ollamaModel: process.env.OLLAMA_MODEL || 'llama3.1',
   ollamaApiKey: process.env.OLLAMA_API_KEY || '',
+  openrouterApiKey: process.env.OPENROUTER_API_KEY || '',
+  openrouterModel: process.env.OPENROUTER_MODEL || 'openrouter/free',
 };
 
 // A missing or malformed Telegram token disables the bot; it does not stop the

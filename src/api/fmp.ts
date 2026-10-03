@@ -1,6 +1,10 @@
 import axios from 'axios';
 import { config } from '../config';
 import { logger } from '../utils/logger';
+import { QuotaGuard, intEnv } from '../utils/quota';
+
+// FMP free plan = 250 requests/day. Stay under it with headroom.
+const fmpQuota = new QuotaGuard('fmp', intEnv('FMP_DAILY_LIMIT', 230), 'day');
 
 const BASE_V3 = 'https://financialmodelingprep.com/api/v3';
 const BASE_STABLE = 'https://financialmodelingprep.com/stable';
@@ -149,6 +153,7 @@ class FMPClient {
 
   private async getV3<T>(path: string, params: Record<string, string | number> = {}): Promise<T | null> {
     if (!this.enabled) return null;
+    if (!(await fmpQuota.take())) return null;
     try {
       const res = await axios.get<T>(`${BASE_V3}${path}`, {
         params: { ...params, apikey: config.fmpApiKey },
@@ -163,6 +168,7 @@ class FMPClient {
 
   private async getStable<T>(path: string, params: Record<string, string | number> = {}): Promise<T | null> {
     if (!this.enabled) return null;
+    if (!(await fmpQuota.take())) return null;
     try {
       const res = await axios.get<T>(`${BASE_STABLE}${path}`, {
         params: { ...params, apikey: config.fmpApiKey },
@@ -177,6 +183,7 @@ class FMPClient {
 
   private async getV4<T>(path: string, params: Record<string, string | number> = {}): Promise<T | null> {
     if (!this.enabled) return null;
+    if (!(await fmpQuota.take())) return null;
     try {
       const res = await axios.get<T>(`${BASE_V4}${path}`, {
         params: { ...params, apikey: config.fmpApiKey },

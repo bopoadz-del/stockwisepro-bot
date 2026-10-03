@@ -14,6 +14,9 @@ const WEB_DIST = '/app/web-dist';
 
 export function createWebServer() {
   const app = express();
+  // Behind the AWS ALB (TLS terminated there): trust X-Forwarded-Proto so
+  // secure session cookies and req.secure work.
+  app.set('trust proxy', 1);
 
   // Security headers (CSP disabled for SPA)
   app.use(helmet({
