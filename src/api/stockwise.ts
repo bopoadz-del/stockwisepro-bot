@@ -72,6 +72,10 @@ class StockWiseApi {
   }
 
   async authenticateAsBot(): Promise<boolean> {
+    if (!config.stockwiseApiBaseUrl) {
+      logger.warn('STOCKWISE_API_BASE_URL is not set; StockWisePro API calls are disabled');
+      return false;
+    }
     if (!config.stockwiseBotEmail || !config.stockwiseBotPassword) {
       logger.warn('No bot credentials configured; running in guest mode');
       return false;

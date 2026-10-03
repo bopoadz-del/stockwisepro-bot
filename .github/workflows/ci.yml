@@ -11,7 +11,42 @@ env:
   IMAGE_NAME: ${{ github.repository }}
 
 jobs:
+  # The image build alone proved only that the code compiles. These run the
+  # suites: the server's (npm test) and the website's (vitest), including the
+  # contract that no score or verdict is ever invented on either side.
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            web/package-lock.json
+
+      - name: Install server dependencies
+        run: npm ci
+
+      - name: Server suite
+        env:
+          SESSION_SECRET: ci-only-session-secret-not-used-anywhere
+        run: npm test
+
+      - name: Install website dependencies
+        working-directory: web
+        run: npm ci
+
+      - name: Website suite
+        working-directory: web
+        run: npm test
+
   build-and-push:
+    needs: test
     runs-on: ubuntu-latest
     permissions:
       contents: read

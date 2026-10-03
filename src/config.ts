@@ -26,7 +26,8 @@ function normalizeWebsiteUrl(raw?: string): string {
 
 export const config = {
   telegramToken: process.env.TELEGRAM_BOT_TOKEN || '',
-  stockwiseApiBaseUrl: process.env.STOCKWISE_API_BASE_URL || 'https://stockwise-pro-api.onrender.com',
+  // No default host: an address baked into source outlives the service behind it.
+  stockwiseApiBaseUrl: (process.env.STOCKWISE_API_BASE_URL || '').trim().replace(/\/+$/, ''),
   stockwiseApiKey: process.env.STOCKWISE_API_KEY || '',
   braveApiKey: process.env.BRAVE_API_KEY || '',
   dataDir: process.env.DATA_DIR || './data',
@@ -78,4 +79,35 @@ if (isNaN(config.port) || config.port < 1 || config.port > 65535) {
 
 if (!config.sessionSecret) {
   throw new Error('SESSION_SECRET (or JWT_SECRET) is required. Generate one with: openssl rand -base64 48');
+}
+
+// WEBSITE_URL comes from the environment only. In production a missing or
+// unusable value stops the process: the bot's /start and /profile buttons link
+// to it, and a deploy that silently drops them (or points them at a host that
+// no longer exists) is worse than one that refuses to start.
+if (config.nodeEnv === 'production' && !config.websiteUrl) {
+  throw new Error(
+    'WEBSITE_URL is required in production and must be a full hostname ' +
+    '(for example https://app.example.com). It is read from the environment only; ' +
+    `received: ${JSON.stringify(process.env.WEBSITE_URL ?? null)}`
+  );
+}
+
+/**
+ * Warn — never throw — when WEBSITE_URL does not answer. Called once the web
+ * server is listening, because the site is usually this same process.
+ */
+export async function warnIfWebsiteUnreachable(
+  url: string = config.websiteUrl,
+  fetchImpl: typeof fetch = fetch
+): Promise<boolean> {
+  if (!url) return false;
+  try {
+    const res = await fetchImpl(url, { method: 'HEAD', redirect: 'manual', signal: AbortSignal.timeout(10000) });
+    if (res.status >= 200 && res.status < 400) return true;
+    logger.warn(`WEBSITE_URL ${url} answered HTTP ${res.status} to a HEAD request; links to it may be dead.`);
+  } catch (err) {
+    logger.warn(`WEBSITE_URL ${url} could not be reached: ${String(err)}`);
+  }
+  return false;
 }

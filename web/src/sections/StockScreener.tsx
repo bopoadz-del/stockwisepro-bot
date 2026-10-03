@@ -13,10 +13,9 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { sectors } from '@/lib/data';
-import { formatCurrency, formatPercentage, getScoreColor } from '@/lib/utils';
+import { formatCurrency, formatPercentage } from '@/lib/utils';
 import { ScrollReveal } from '@/components/ScrollReveal';
-import { SignalBadge } from '@/components/SignalBadge';
-import { ScoreVisualizer } from '@/components/ScoreVisualizer';
+import { ScoreValue, VerdictBadge } from '@/components/ScoreVerdict';
 import { SparklineChart } from '@/components/SparklineChart';
 import { stocksApi, type StockQuote } from '@/lib/api/stocks';
 import { useTranslation } from '@/contexts/LanguageContext';
@@ -52,15 +51,6 @@ interface StockScreenerProps {
   isAuthenticated?: boolean;
 }
 
-// Determine signal from a numeric score
-
-
-function getSignalFromScore(score: number): 'buy' | 'hold' | 'sell' {
-  if (score >= 70) return 'buy';
-  if (score >= 40) return 'hold';
-  return 'sell';
-}
-
 function generateSparklineData(price: number, changePercent: number): number[] {
   const data: number[] = [];
   const points = 10;
@@ -94,7 +84,8 @@ function formatQuoteToResult(quote: StockQuote | null | undefined): StockResult 
   // ticker rendered "50 / HOLD" while its detail drawer showed the real score
   // — the same symbol giving two different answers.
   const score = typeof quote.score === 'number' ? quote.score : null;
-  const signal = quote.signal ?? (score !== null ? getSignalFromScore(score) : null);
+  // The verdict is the server's. No score, or no verdict sent, means no badge.
+  const signal = score !== null ? quote.signal ?? null : null;
   return {
     ticker: formatTickerForDisplay(safe.symbol),
     name: safe.name,
@@ -491,26 +482,11 @@ export function StockScreener({ onSelectStock, isAuthenticated: _isAuthenticated
                         </TableCell>
                         <TableCell className="text-right">
                           <div className="flex items-center justify-end gap-3">
-                            {stock.score === null ? (
-                              <span className="font-bold text-white/40" title={t('screener.scoreUnavailable')}>
-                                —
-                              </span>
-                            ) : (
-                              <>
-                                <ScoreVisualizer score={stock.score} size="sm" showLabel={false} />
-                                <span className={`font-bold ${getScoreColor(stock.score)}`}>
-                                  {stock.score}
-                                </span>
-                              </>
-                            )}
+                            <ScoreValue score={stock.score} size="sm" />
                           </div>
                         </TableCell>
                         <TableCell className="text-center">
-                          {stock.signal === null ? (
-                            <span className="text-white/40">—</span>
-                          ) : (
-                            <SignalBadge signal={stock.signal} size="sm" />
-                          )}
+                          <VerdictBadge signal={stock.signal} size="sm" placeholder="—" />
                         </TableCell>
                       </motion.tr>
                     ))

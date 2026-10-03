@@ -8,7 +8,7 @@ services:
       - key: TELEGRAM_BOT_TOKEN
         sync: false
       - key: STOCKWISE_API_BASE_URL
-        value: https://stockwise-pro-api.onrender.com
+        sync: false
       - key: STOCKWISE_API_KEY
         sync: false
       - key: BOT_ADMIN_TELEGRAM_IDS
@@ -27,14 +27,11 @@ services:
         sync: false
       - key: WEB_CORS_ORIGINS
         sync: false
-      # `fromService ... property: host` resolved to the bare service name
-      # "stockwisepro-bot-web" rather than a hostname, which normalises to
-      # https://stockwisepro-bot-web — a URL with no TLD. It is only read by
-      # the bot's /start and /profile buttons, so it stayed invisible while the
-      # bot was off and would have shipped a dead link the moment a token was
-      # added. The hostname is stable and owned, so state it outright.
+      # Set in the environment, never in this file: a hostname written here
+      # outlives the service behind it. The process refuses to start in
+      # production without it (src/config.ts).
       - key: WEBSITE_URL
-        value: https://stockwisepro-bot-web.onrender.com
+        sync: false
       - key: OLLAMA_URL
         value: https://ollama.com
       - key: OLLAMA_MODEL
