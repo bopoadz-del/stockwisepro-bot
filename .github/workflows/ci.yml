@@ -32,15 +32,10 @@ jobs:
       - name: Install server dependencies
         run: npm ci
 
-      # smoke + the score/verdict and config contracts. The full `npm test`
-      # also runs test/ocr.test.js, which fails on main for a reason unrelated
-      # to this job: extractTickers drops NI, AMX and SIVR from a portfolio
-      # screenshot. That is a real, open OCR defect -- the test is right and is
-      # left as it is, not skipped or loosened. Gate on it here once it is fixed.
-      - name: Server suite (smoke + contracts)
+      - name: Server suite
         env:
           SESSION_SECRET: ci-only-session-secret-not-used-anywhere
-        run: npm run test:contracts
+        run: npm test
 
       - name: Install website dependencies
         working-directory: web
