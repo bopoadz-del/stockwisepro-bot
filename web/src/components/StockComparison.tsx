@@ -3,11 +3,9 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { X, Plus, Search, Trash2, ArrowRightLeft } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { stocksApi, type StockQuote, type KeyMetrics } from '@/lib/api/stocks';
-import { formatCurrency, formatPercentage, getScoreColor } from '@/lib/utils';
-import { calculateMomentumScore } from '@/lib/scoring';
-import { ScoreVisualizer } from './ScoreVisualizer';
-import { SignalBadge } from './SignalBadge';
+import { stocksApi, type StockQuote, type KeyMetrics, type ScoreRule } from '@/lib/api/stocks';
+import { formatCurrency, formatPercentage } from '@/lib/utils';
+import { ScoreValue, VerdictBadge, isScore } from './ScoreVerdict';
 import {
   RadarChart,
   PolarGrid,
@@ -22,8 +20,6 @@ interface ComparisonStock {
   ticker: string;
   quote: StockQuote | null;
   metrics: KeyMetrics | null;
-  historicalPrices: number[];
-  score: number;
   loading: boolean;
 }
 
@@ -32,29 +28,22 @@ interface StockComparisonProps {
   onClose: () => void;
 }
 
-// Calculate score from quote, metrics, and optional historical prices
-function calculateScore(
-  quote: StockQuote | null,
-  metrics: KeyMetrics | null,
-  historicalPrices?: number[]
-): number {
-  if (!quote) return 50;
-
-  let score = 50; // Base score
-
-  // Factor in P/E ratio
-  if (metrics?.peRatio && metrics.peRatio > 0) {
-    if (metrics.peRatio < 15) score += 15;
-    else if (metrics.peRatio < 25) score += 10;
-    else if (metrics.peRatio < 40) score += 5;
-    else score -= 5;
+// One radar point per pillar, from the engine's own rule breakdown: the share
+// of available points the symbol earned. A pillar the engine did not report is
+// left out — a gap in the chart, never a made-up midpoint.
+function pillarPercentages(rules: ScoreRule[] | undefined): Record<string, number> {
+  const earned: Record<string, { points: number; max: number }> = {};
+  for (const rule of rules ?? []) {
+    if (!(rule.max > 0)) continue;
+    const slot = (earned[rule.pillar] ??= { points: 0, max: 0 });
+    slot.points += rule.points;
+    slot.max += rule.max;
   }
-
-  // Factor in price momentum (RSI + SMA trends when historical prices are available)
-  const momentum = calculateMomentumScore(quote.changesPercentage, historicalPrices);
-  score += (momentum - 50) * 0.4;
-
-  return Math.max(0, Math.min(100, score));
+  const out: Record<string, number> = {};
+  for (const [pillar, { points, max }] of Object.entries(earned)) {
+    out[pillar] = Math.max(0, Math.min(100, (points / max) * 100));
+  }
+  return out;
 }
 
 export function StockComparison({ isOpen, onClose }: StockComparisonProps) {
@@ -70,8 +59,6 @@ export function StockComparison({ isOpen, onClose }: StockComparisonProps) {
       ticker: ticker.toUpperCase(),
       quote: null,
       metrics: null,
-      historicalPrices: [],
-      score: 0,
       loading: true,
     };
 
@@ -80,19 +67,13 @@ export function StockComparison({ isOpen, onClose }: StockComparisonProps) {
     setIsAdding(false);
 
     try {
-      const to = new Date().toISOString().split('T')[0];
-      const from = new Date(Date.now() - 365 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
-
-      const [quoteResponse, metricsResponse, historicalResponse] = await Promise.all([
+      const [quoteResponse, metricsResponse] = await Promise.all([
         stocksApi.getQuote(ticker),
         stocksApi.getKeyMetrics(ticker),
-        stocksApi.getHistorical(ticker, from, to),
       ]);
 
       const quote = quoteResponse.data || null;
       const metrics = metricsResponse.data || null;
-      const historicalPrices = (historicalResponse.data || []).map((h) => h.close);
-      const score = calculateScore(quote, metrics, historicalPrices);
 
       setStocks((prev) =>
         prev.map((s) =>
@@ -101,8 +82,6 @@ export function StockComparison({ isOpen, onClose }: StockComparisonProps) {
                 ...s,
                 quote,
                 metrics,
-                historicalPrices,
-                score,
                 loading: false,
               }
             : s
@@ -121,24 +100,18 @@ export function StockComparison({ isOpen, onClose }: StockComparisonProps) {
     setStocks(stocks.filter((s) => s.ticker !== ticker));
   };
 
-  // Transform for radar chart
-  const categories = ['Valuation', 'Profitability', 'Financial Health', 'Momentum'];
+  // Radar chart: the pillars the engine reported, per symbol.
+  const pillarsByTicker = Object.fromEntries(
+    stocks.filter((s) => !s.loading).map((s) => [s.ticker, pillarPercentages(s.quote?.breakdown)])
+  );
+  const categories = Array.from(
+    new Set(Object.values(pillarsByTicker).flatMap((pillars) => Object.keys(pillars)))
+  );
   const chartData = categories.map((cat) => {
     const dataPoint: Record<string, number | string> = { category: cat };
-    stocks.forEach((stock) => {
-      if (!stock.loading) {
-        // Simple breakdown for visualization
-        const breakdown: Record<string, number> = {
-          'Valuation': stock.metrics?.peRatio ? Math.min(100, (30 - stock.metrics.peRatio) * 3.33) : 50,
-          'Profitability': stock.metrics?.roe ? Math.min(100, stock.metrics.roe * 100 * 2) : 50,
-          'Financial Health': stock.metrics?.debtToEquity ? Math.max(0, (1 - stock.metrics.debtToEquity) * 100) : 50,
-          'Momentum': stock.quote
-            ? calculateMomentumScore(stock.quote.changesPercentage, stock.historicalPrices)
-            : 50,
-        };
-        dataPoint[stock.ticker] = Math.max(0, Math.min(100, breakdown[cat] || 50));
-      }
-    });
+    for (const [ticker, pillars] of Object.entries(pillarsByTicker)) {
+      if (cat in pillars) dataPoint[ticker] = pillars[cat];
+    }
     return dataPoint;
   });
 
@@ -307,8 +280,7 @@ export function StockComparison({ isOpen, onClose }: StockComparisonProps) {
                                 <div className="h-8 bg-white/10 rounded animate-pulse mx-auto w-16" />
                               ) : (
                                 <div className="flex items-center justify-center gap-2">
-                                  <ScoreVisualizer score={stock.score} size="sm" showLabel={false} />
-                                  <span className={getScoreColor(stock.score)}>{stock.score}</span>
+                                  <ScoreValue score={stock.quote?.score} size="sm" />
                                 </div>
                               )}
                             </td>
@@ -322,11 +294,10 @@ export function StockComparison({ isOpen, onClose }: StockComparisonProps) {
                               {stock.loading ? (
                                 <div className="h-6 bg-white/10 rounded animate-pulse mx-auto w-16" />
                               ) : (
-                                <SignalBadge
-                                  signal={
-                                    stock.score >= 70 ? 'buy' : stock.score >= 40 ? 'hold' : 'sell'
-                                  }
+                                <VerdictBadge
+                                  signal={isScore(stock.quote?.score) ? stock.quote?.signal : null}
                                   size="sm"
+                                  placeholder="—"
                                 />
                               )}
                             </td>

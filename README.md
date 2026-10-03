@@ -78,7 +78,7 @@ ALERT_CHECK_INTERVAL_MINUTES=5
 
 # Public website URL — shown as a button in /start and /profile, and the
 # target of the Telegram → web auto-login link
-WEBSITE_URL=https://your-app.onrender.com
+WEBSITE_URL=https://app.example.com
 # Signs the Telegram→web auto-login token (falls back to SESSION_SECRET)
 JWT_SECRET=change-me-to-a-random-string
 SESSION_SECRET=change-me-to-a-random-string

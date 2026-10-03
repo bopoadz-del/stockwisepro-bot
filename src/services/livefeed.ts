@@ -3,6 +3,7 @@ import { Telegraf } from 'telegraf';
 import { fmp } from '../api/fmp';
 import { getYahooQuote } from '../api/yahoo';
 import { computeOpenBoxScore } from './openbox/engine';
+import { verdictFor } from './openbox/verdict';
 import { loadStockUniverse } from './universe';
 import { brave } from '../api/brave';
 import { recordScoreSnapshot, recordMarketAlert, getRecentMarketAlerts, getMarketAlertSubscribers } from '../db';
@@ -104,7 +105,7 @@ async function processTicker(ticker: string): Promise<void> {
 
   const score = scoreResult?.finalScore ?? null;
   const signal: LiveSnapshot['signal'] =
-    score == null ? null : score >= 70 ? 'buy' : score >= 45 ? 'hold' : 'sell';
+    verdictFor(score);
   const changePct = typeof quote?.changesPercentage === 'number' ? quote.changesPercentage : null;
   const price = typeof quote?.price === 'number' ? quote.price : null;
   const pillars = scoreResult?.pillars ?? null;

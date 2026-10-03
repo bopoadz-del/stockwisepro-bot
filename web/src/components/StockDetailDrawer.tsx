@@ -13,11 +13,9 @@ import {
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { stocksApi, type StockQuote, type KeyMetrics, type HistoricalPrice, type ScoreRule } from '@/lib/api/stocks';
-import { formatCurrency, formatPercentage, formatVolume, getScoreColor } from '@/lib/utils';
-import { calculateMomentumScore } from '@/lib/scoring';
+import { formatCurrency, formatPercentage, formatVolume } from '@/lib/utils';
 import { mockStocks } from '@/lib/data';
-import { SignalBadge } from './SignalBadge';
-import { ScoreVisualizer } from './ScoreVisualizer';
+import { ScoreValue, VerdictBadge, isScore } from './ScoreVerdict';
 import {
   XAxis,
   YAxis,
@@ -39,45 +37,6 @@ interface AlertPrice {
   ticker: string;
   targetPrice: number;
   condition: 'above' | 'below';
-}
-
-// Calculate fallback score from quote and metrics when backend score is unavailable
-function calculateFallbackScore(
-  quote: StockQuote | null,
-  metrics: KeyMetrics | null,
-  historicalPrices?: number[]
-): { score: number; breakdown: Record<string, number> } {
-  if (!quote) {
-    return { score: 50, breakdown: { valuation: 50, profitability: 50, financialHealth: 50, momentum: 50 } };
-  }
-
-  // Valuation sub-score
-  const valuation = metrics?.peRatio
-    ? Math.max(0, Math.min(100, (30 - metrics.peRatio) * 3.33))
-    : 50;
-
-  // Profitability sub-score
-  const profitability = metrics?.roe
-    ? Math.min(100, metrics.roe * 100 * 2)
-    : 50;
-
-  // Financial health sub-score
-  const financialHealth = metrics?.debtToEquity
-    ? Math.max(0, (1 - metrics.debtToEquity) * 100)
-    : 50;
-
-  // Momentum sub-score: uses RSI + SMA trends when historical prices are available
-  const momentum = calculateMomentumScore(quote.changesPercentage, historicalPrices);
-
-  // Combine into a single fallback score (equal weights for simplicity)
-  const score = Math.round(
-    (valuation + profitability + financialHealth + momentum) / 4
-  );
-
-  return {
-    score: Math.max(0, Math.min(100, score)),
-    breakdown: { valuation, profitability, financialHealth, momentum },
-  };
 }
 
 export function StockDetailDrawer({ ticker, isOpen, onClose }: StockDetailDrawerProps) {
@@ -248,14 +207,11 @@ export function StockDetailDrawer({ ticker, isOpen, onClose }: StockDetailDrawer
     URL.revokeObjectURL(url);
   };
 
-  const backendScore = quote?.score;
-  const backendSignal = quote?.signal;
-  const historicalPrices = historicalData.map((d) => d.price);
-  const fallbackScoreData = calculateFallbackScore(quote, metrics, historicalPrices);
-  const scoreData = backendScore != null
-    ? { score: backendScore, breakdown: fallbackScoreData.breakdown }
-    : fallbackScoreData;
-  const signal = backendSignal || (scoreData.score >= 70 ? 'buy' : scoreData.score >= 40 ? 'hold' : 'sell');
+  // The score and the verdict are the server's, or they are absent. Nothing is
+  // computed here: a locally derived number beside a BUY/HOLD/SELL badge reads
+  // as a real verdict, and it disagreed with the table for the same symbol.
+  const score = isScore(quote?.score) ? quote.score : null;
+  const signal = score !== null ? quote?.signal ?? null : null;
 
   // Real per-metric rule breakdown from the engine, grouped by pillar.
   const ruleBreakdown: ScoreRule[] = quote?.breakdown ?? [];
@@ -378,17 +334,8 @@ export function StockDetailDrawer({ ticker, isOpen, onClose }: StockDetailDrawer
                         <span className="text-sm">AI Score</span>
                       </div>
                       <div className="flex items-center gap-3">
-                        <ScoreVisualizer
-                          score={scoreData?.score || 50}
-                          size="lg"
-                          showLabel={false}
-                        />
-                        <div>
-                          <div className={`text-3xl font-bold ${getScoreColor(scoreData?.score || 50)}`}>
-                            {scoreData?.score || 50}
-                          </div>
-                          <SignalBadge signal={signal} size="sm" />
-                        </div>
+                        <ScoreValue score={score} size="lg" />
+                        <VerdictBadge signal={signal} size="sm" />
                       </div>
                     </div>
                   </div>
@@ -510,8 +457,7 @@ export function StockDetailDrawer({ ticker, isOpen, onClose }: StockDetailDrawer
                       </div>
 
                       {/* Score Breakdown */}
-                      {scoreData && (
-                        <div className="bg-[#1f1f1f] rounded-xl border border-white/10 p-4">
+                      <div className="bg-[#1f1f1f] rounded-xl border border-white/10 p-4">
                           <h4 className="text-white font-semibold mb-4">Score Breakdown</h4>
 
                           {ruleBreakdown.length > 0 ? (
@@ -538,7 +484,7 @@ export function StockDetailDrawer({ ticker, isOpen, onClose }: StockDetailDrawer
                                   <div className="text-white/80 text-sm font-semibold mb-2">{pillar}</div>
                                   <div className="space-y-2">
                                     {rules.map((r, i) => {
-                                      const pct = r.max > 0 ? Math.max(0, Math.min(100, (r.points / r.max) * 100)) : 50;
+                                      const pct = r.max > 0 ? Math.max(0, Math.min(100, (r.points / r.max) * 100)) : 0;
                                       const barColor = pct >= 60 ? 'bg-green-500' : pct >= 35 ? 'bg-gold' : 'bg-red-500';
                                       return (
                                         <div key={`${pillar}-${i}`}>
@@ -569,29 +515,11 @@ export function StockDetailDrawer({ ticker, isOpen, onClose }: StockDetailDrawer
                               ))}
                             </div>
                           ) : (
-                            <div className="space-y-3">
-                              {Object.entries(scoreData.breakdown).map(([key, value]) => (
-                                <div key={key}>
-                                  <div className="flex justify-between text-sm mb-1">
-                                    <span className="text-white/70 capitalize">
-                                      {key.replace(/([A-Z])/g, ' $1').trim()}
-                                    </span>
-                                    <span className="text-gold font-medium">{value}</span>
-                                  </div>
-                                  <div className="h-2 bg-white/10 rounded-full overflow-hidden">
-                                    <motion.div
-                                      initial={{ width: 0 }}
-                                      animate={{ width: `${value}%` }}
-                                      transition={{ duration: 0.8 }}
-                                      className="h-full bg-gold rounded-full"
-                                    />
-                                  </div>
-                                </div>
-                              ))}
-                            </div>
+                            <p data-testid="breakdown-unavailable" className="text-white/40 text-sm">
+                              No score breakdown is available for this symbol.
+                            </p>
                           )}
                         </div>
-                      )}
                     </TabsContent>
 
                     <TabsContent value="financials" className="mt-4">

@@ -33,7 +33,8 @@ async function test() {
   // 3. StockWise API — simple GET (root or known endpoint)
   try {
     const axios = require('axios');
-    const base = process.env.STOCKWISE_API_BASE_URL || 'https://stockwise-pro-api.onrender.com';
+    const base = process.env.STOCKWISE_API_BASE_URL;
+    if (!base) throw new Error('STOCKWISE_API_BASE_URL is not set');
     const res = await axios.get(`${base}/api/scores/AAPL`, { timeout: 10000, validateStatus: () => true });
     console.log('✅ StockWise API reachable, status:', res.status);
     passed++;

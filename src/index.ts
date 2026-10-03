@@ -1,6 +1,6 @@
 import { Telegraf } from 'telegraf';
 import { createWebServer } from './web/server';
-import { config } from './config';
+import { config, warnIfWebsiteUnreachable } from './config';
 import { initDb, flushAnalytics } from './db';
 import { stockwise } from './api/stockwise';
 import { databento } from './api/databento';
@@ -54,6 +54,8 @@ async function main() {
     const webApp = createWebServer();
     const webServer = webApp.listen(config.port, () => {
       logger.info(`Web server listening on port ${config.port}`);
+      // The site is normally this process, so it can only be checked once it listens.
+      void warnIfWebsiteUnreachable();
     });
 
     // Global crash handlers for silent failures

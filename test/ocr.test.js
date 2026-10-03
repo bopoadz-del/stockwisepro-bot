@@ -42,7 +42,8 @@ Quantity
 10
 `;
 
-const got = extractTickers(PORTFOLIO_OCR);
+// extractTickers returns { tickers, rawText, corrections } since cb72868.
+const got = extractTickers(PORTFOLIO_OCR).tickers;
 const want = ['NEM', 'SO', 'LYV', 'NI', 'AMX', 'SIVR', 'IBIT', 'SGOL'];
 
 for (const w of want) {
@@ -55,7 +56,7 @@ console.log('✅ structural portfolio extraction:', got.join(', '));
 
 // Fallback: a bare watchlist with no company names should still resolve via the
 // universe path, and bare single letters must not be invented.
-const bareList = extractTickers('$AAPL $MSFT\nNVDA\nO\nGOOGL');
+const bareList = extractTickers('$AAPL $MSFT\nNVDA\nO\nGOOGL').tickers;
 assert.ok(bareList.includes('AAPL') && bareList.includes('MSFT') && bareList.includes('NVDA') && bareList.includes('GOOGL'),
   `fallback list missing tickers, got: ${bareList}`);
 assert.ok(!bareList.includes('O'), `fallback should not invent single-letter O, got: ${bareList}`);

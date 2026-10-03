@@ -3,6 +3,7 @@ import multer from 'multer';
 import { fmp } from '../api/fmp';
 import { yahooSearch, getYahooQuote, getHistoricalPrices } from '../api/yahoo';
 import { computeOpenBoxScore, getScoreDrivers } from '../services/openbox/engine';
+import { verdictFor } from '../services/openbox/verdict';
 import { getLocalMimicAllocation, fetchMimicPrices } from '../services/mimic';
 import { getStockByTicker } from '../services/universe';
 import { logger } from '../utils/logger';
@@ -49,7 +50,8 @@ async function getScreenerScore(ticker: string): Promise<ScreenerScoreEntry | nu
   try {
     const result = await computeOpenBoxScore(ticker);
     if (!result) return null;
-    const signal = result.finalScore >= 70 ? 'buy' : result.finalScore >= 45 ? 'hold' : 'sell';
+    const signal = verdictFor(result.finalScore);
+    if (!signal) return null;
     const entry: ScreenerScoreEntry = {
       score: result.finalScore,
       signal,
@@ -325,9 +327,8 @@ router.get('/stocks/quote/:ticker', async (req: Request, res: Response) => {
       return;
     }
 
-    const signal = scoreResult
-      ? scoreResult.finalScore >= 70 ? 'buy' : scoreResult.finalScore >= 45 ? 'hold' : 'sell'
-      : 'hold';
+    // null when the symbol could not be scored — never a default 'hold'.
+    const signal = verdictFor(scoreResult?.finalScore);
 
     res.json({
       symbol: quote.symbol,
@@ -637,9 +638,8 @@ router.get('/stocks/:ticker', async (req: Request, res: Response) => {
       return;
     }
 
-    const signal = scoreResult
-      ? scoreResult.finalScore >= 70 ? 'buy' : scoreResult.finalScore >= 45 ? 'hold' : 'sell'
-      : 'hold';
+    // null when the symbol could not be scored — never a default 'hold'.
+    const signal = verdictFor(scoreResult?.finalScore);
 
     res.json({
       symbol: quote.symbol,
@@ -685,7 +685,7 @@ router.get('/scores/:ticker', async (req: Request, res: Response) => {
       res.status(404).json({ error: 'Unable to compute score' });
       return;
     }
-    const signal = result.finalScore >= 70 ? 'buy' : result.finalScore >= 45 ? 'hold' : 'sell';
+    const signal = verdictFor(result.finalScore);
     res.json({
       symbol: ticker,
       score: result.finalScore,

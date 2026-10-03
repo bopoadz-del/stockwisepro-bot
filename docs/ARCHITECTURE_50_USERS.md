@@ -107,7 +107,7 @@ DATABENTO_API_KEY=db-xxxxxxxxxxxxxxxx
 REDIS_URL=rediss://default:xxx@upstash-host:6379
 
 # Bot config
-STOCKWISE_API_BASE_URL=https://stockwise-pro-api.onrender.com
+STOCKWISE_API_BASE_URL=https://api.example.com
 BRAVE_API_KEY=your_brave_key
 DATA_DIR=./data
 ```

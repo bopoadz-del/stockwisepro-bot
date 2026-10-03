@@ -18,6 +18,7 @@ import axios from 'axios';
 import fs from 'fs';
 import path from 'path';
 import { computeOpenBoxScore } from './openbox/engine';
+import { verdictFor } from './openbox/verdict';
 import { fmp } from '../api/fmp';
 import { logger } from '../utils/logger';
 import { loadStockUniverse } from './universe';
@@ -416,7 +417,7 @@ export async function scoreTickers(tickers: string[], userId?: number): Promise<
         results.push({
           ticker,
           score: scoreResult.finalScore,
-          signal: scoreResult.finalScore >= 70 ? 'buy' : scoreResult.finalScore >= 45 ? 'hold' : 'sell',
+          signal: verdictFor(scoreResult.finalScore) ?? undefined,
         });
       } else {
         const quote = await fmp.getQuote(ticker);
