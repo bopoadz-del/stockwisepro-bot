@@ -2,6 +2,10 @@ import axios, { AxiosError } from 'axios';
 import { config } from '../config';
 import { logger } from '../utils/logger';
 import { Cache } from '../utils/cache';
+import { QuotaGuard, intEnv } from '../utils/quota';
+
+// Brave free usage = $5 credit/month (~1,000 queries) and 1 query/second.
+const braveQuota = new QuotaGuard('brave', intEnv('BRAVE_MONTHLY_LIMIT', 900), 'month', 1100);
 
 const webCache = new Cache<{ data: any[]; duration: number; error: any }>(5 * 60 * 1000);
 const newsCache = new Cache<{ data: any[]; duration: number; error: any }>(5 * 60 * 1000);
@@ -22,6 +26,9 @@ class BraveApi {
     if (cached) return cached;
 
     const start = Date.now();
+    if (!config.braveApiKey || !(await braveQuota.take())) {
+      return { data: [], duration: 0, error: config.braveApiKey ? 'Brave free-tier budget reached' : 'BRAVE_API_KEY not set' };
+    }
     try {
       const res = await this.client.get('/web/search', {
         headers: { 'X-Subscription-Token': config.braveApiKey },
@@ -51,6 +58,9 @@ class BraveApi {
     if (cached) return cached;
 
     const start = Date.now();
+    if (!config.braveApiKey || !(await braveQuota.take())) {
+      return { data: [], duration: 0, error: config.braveApiKey ? 'Brave free-tier budget reached' : 'BRAVE_API_KEY not set' };
+    }
     try {
       const res = await this.client.get('/news/search', {
         headers: { 'X-Subscription-Token': config.braveApiKey },

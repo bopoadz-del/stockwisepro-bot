@@ -46,11 +46,12 @@ export async function explainCommand(ctx: BotContext) {
   const summary = await llmGenerate(prompt, lang === 'ar' ? SYSTEM_AR : SYSTEM_EN);
 
   if (!summary) {
-    await ctx.replyWithMarkdown(t(lang, 'explain.failed', { ticker }));
+    // LLM unavailable / rate-limited: fall back to the deterministic insights text.
+    await ctx.reply(`${t(lang, 'explain.failed', { ticker })}\n\n${context}`).catch(() => {});
     return;
   }
 
-  await ctx.replyWithMarkdown(
-    `${t(lang, 'explain.title', { ticker })}\n\n${summary}\n\n${t(lang, 'explain.disclaimer')}`
-  );
+  const msg = `${t(lang, 'explain.title', { ticker })}\n\n${summary}\n\n${t(lang, 'explain.disclaimer')}`;
+  // LLM output can contain Markdown Telegram rejects; retry as plain text.
+  await ctx.replyWithMarkdown(msg).catch(() => ctx.reply(msg.replace(/[*_`]/g, '')));
 }

@@ -571,15 +571,17 @@ router.get('/live/insights/explain', async (req: Request, res: Response) => {
     const system = ar
       ? 'أنت مساعد أبحاث أسهم موجز. اشرح في 3-4 جُمل ما تشير إليه بيانات التقييم المسجّلة. كن واقعيًا ولا تختلق أرقامًا خارج السياق. هذا تجريبي وليس نصيحة مالية. أجب بالعربية.'
       : 'You are a concise equity research assistant. Explain in 3-4 sentences what the recorded scoring data suggests. Be factual, do not invent numbers beyond the context. This is experimental and not financial advice.';
+    const context = buildTickerContextText(insight);
     const summary = await llmGenerate(
-      `Here is the recorded data for ${ticker}:\n\n${buildTickerContextText(insight)}\n\nExplain what this suggests.`,
+      `Here is the recorded data for ${ticker}:\n\n${context}\n\nExplain what this suggests.`,
       system
     );
     if (!summary) {
-      res.status(502).json({ error: 'Could not generate an explanation' });
+      // LLM unavailable / rate-limited: fall back to the deterministic insights text.
+      res.json({ ticker, summary: context, source: 'insights' });
       return;
     }
-    res.json({ ticker, summary });
+    res.json({ ticker, summary, source: 'ai' });
   } catch (err) {
     logger.error('Insights explain error', { error: String(err) });
     res.status(500).json({ error: 'Failed to explain' });
