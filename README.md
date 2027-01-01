@@ -1,262 +1,221 @@
-# StockWiseBot 🤖📈
+# StockWiseBot
 
-Telegram bot for [StockWisePro / AlphaSpectrum](https://github.com/bopoadz-del/StockWisePro). Built for experimental research with ~50 users to validate AI scoring accuracy, collect interaction analytics, and iterate toward a paid product.
+A Telegram bot and a website that score stocks from 0 to 100 and explain the score.
+Both run in one Node.js process, with a SQLite database. It is an experiment, not financial advice.
 
----
+## Status
 
-## 🚀 Features
+**In progress.** Checked on 1 January 2027 at commit `01188ba`.
 
-- **Stock Research** — Search and score stocks via your existing StockWisePro API
-- **Portfolio & Watchlist** — View, add, remove holdings directly from Telegram
-- **Investor Mimicry** — Copy strategies from Buffett, Dalio, Wood, Lynch, Graham, Templeton
-- **Experiment Workspace** — Run custom scoring formulas and backtests
-- **Price Alerts** — Background cron checks prices and notifies users
-- **Live Score Feed** — Rotates an S&P-500-class ticker every minute, scores it, records the time-series, and pushes big-move alerts
-- **Bilingual (EN / AR)** — Full English + Arabic on the bot and the web app, with RTL support
-- **Frictionless Profiles** — Email-only sign-in (no password, no confirmation) shared between Telegram and the website
-- **Rich Analytics** — SQLite-backed logging of every command, ticker, API latency, and user feedback
-- **Admin Dashboard** — Export CSV analytics and view usage summaries
-- **Redeployable** — Dockerized, env-driven, portable SQLite database
+| | |
+|---|---|
+| Last change on `main` | 26 December 2026: code that until then existed only in the copy running on AWS |
+| CI on `main` | Green for this commit: server tests, website tests, then a Docker image pushed to GHCR |
+| Deployment | A copy runs on AWS, according to that commit. It was not confirmed: the address could not be reached from where this check was made |
+| Open work | A draft pull request adds more investors to `/mimic` and removes the fallback prices described below. It conflicts with `main` |
 
----
+About the deployment:
 
-## 🏗️ Architecture
+- `infra/aws/` holds the AWS template and the deploy script. The script is run by hand. Nothing in CI deploys to AWS, so a push to `main` does not change the running copy.
+- The commit text says that the running image was built from local commits that were not on GitHub, and that `main` now holds the same changes plus later ones. The running copy can therefore be older than `main`.
+- `render.yaml` describes a Render web service. An earlier commit (`f68542f`, 3 October 2026) says that the old Render addresses had all stopped answering.
 
-```
-┌──────────────┐      REST API       ┌──────────────────┐
-│  Telegram    │ ◄────────────────► │  StockWisePro    │
-│   Users      │                     │   Backend        │
-└──────────────┘                     └──────────────────┘
-       │
-       ▼
-┌──────────────┐
-│ StockWiseBot │  (Node.js + Telegraf + SQLite)
-│  - Commands  │
-│  - Analytics │
-│  - Alerts    │
-└──────────────┘
-```
+## What works
 
----
+Covered by the tests that CI runs:
 
-## 📦 Tech Stack
+- **One verdict rule.** 70 and above is BUY, 45 to 69 is HOLD, below 45 is SELL, and no score means no verdict. The API and website use only this rule (`src/services/openbox/verdict.ts`).
+- **No made-up scores on the website.** The table and the detail drawer show the server's score, or a dash.
+- **Startup checks.** In production the process refuses to start without a usable `WEBSITE_URL`.
+- **Telegram command flows**, with the data providers stubbed: watchlist, portfolio, experiment, mimic, plain-text chat and input checks.
+- **Chat logging** and the admin learning report.
 
-- **Node.js 20** + TypeScript
-- **Telegraf** — Telegram bot framework
-- **better-sqlite3** — Local analytics & user storage
-- **Axios** — StockWisePro API client
-- **node-cron** — Price alert scheduler
-- **Docker** — One-command deployment
+Written and wired in, but with no automated test:
 
----
+- The scoring engine itself, against live Yahoo Finance and FMP data.
+- The live score feed: one ticker every five minutes by default, from `data/stock_universe.json`, stored in `score_history`.
+- Market-move alerts at 3%, 6% and 10%. The two larger sizes are pushed to Telegram users who opted in.
+- `/insights`: how often a BUY or SELL score was followed by a price move in that direction, from the recorded history.
+- `/explain`: a short text from a language model. It tries OpenRouter first, then an Ollama server. If a model is set but fails, the reply is the recorded figures. If none is set, it says so.
+- Limits on calls to data providers: FMP per day and Brave Search per month, counted in `DATA_DIR`. After the limit, calls are skipped until the next day or month.
+- Screenshot reading: finds tickers in a picture (Google Vision if a key is set, otherwise Tesseract) and scores them.
+- The WhatsApp webhook at `POST /api/whatsapp`.
+- The website's API, sign-in and Telegram link sign-in. The server now trusts one proxy in front of it, which the secure sign-in cookie needs behind a load balancer.
 
-## ⚡ Quick Start
+## What does not work yet
 
-### 1. Clone & Install
+**Sample content on the website.** These are fixed text or generated values in the source, not live data:
+
+- The scrolling price strip (`LiveTicker.tsx`) and the "trending now" percentages (`LiveMarketData.tsx`).
+- The headline figures for investors, assets and accuracy (`Hero.tsx`), and the investor count in the banner near the foot of the page. They are typed in, not measured.
+- The product tour (`DemoModal.tsx`), including its returns, portfolio value and security claims.
+- The small line charts beside indices and in the stock table. They are random movement around the current price.
+- The price chart in the detail drawer, when the provider returns no history. If the quote is missing as well, the drawer shows sample data for some tickers under a "Demo Mode" banner.
+- The FAQ. It describes paid plans, but there is no payment or plan code. It also gives a different HOLD range from the one the code uses. The pricing and testimonial sections exist in the source but are not on the page.
+
+**Mimic portfolios.** Unless the StockWisePro API supplies them, the holdings are built from rules in `data/investor_sheet.json`, not from current filings. If no live price is found, share counts use a fixed price table in `src/services/mimic.ts`. The website then falls back to $100 a share.
+
+**Commands that need a separate StockWisePro API.** Without `STOCKWISE_API_BASE_URL`, `/alert` cannot create an alert, `/experiment` returns an error and `/portfolio` is always empty. `/score`, `/mimic`, `/search` and the watchlist have local fallbacks.
+
+**The experiment backtest is not a true backtest.** It picks from the first 30 tickers in the list using today's metrics, then reports their past six months.
+
+**Parts of a score are fixed.** Governance is a constant, ethics always gives its full 10 points to a stock that passes, and many missing inputs get a middle value. Symbols caught by the ethics filter get a score of 0. Telegram `/score` says that they were blocked, but WhatsApp shows only the 0 and the website reads it as SELL.
+
+**Website watchlist and alerts.** The watchlist panel and the price alerts live in the browser only. The alerts never send anything.
+
+**Telegram and WhatsApp word the same score differently.** They use their own bands instead of the shared verdict rule. A score of 50 is HOLD on the website, "avoid / exit" in Telegram and WATCH on WhatsApp.
+
+**Weight sliders.** The sliders in the website's scoring section do not change any score. Use `/weights` in Telegram.
+
+**WhatsApp.** `explain NVDA` returns only the score and a prompt to send the same message again. Company names are not looked up, a ticker on its own must be in capitals, and a picture is read only if its caption contains "portfolio", "score this" or "what".
+
+**Arabic is partial.** `/start`, `/help`, `/profile`, `/language`, `/insights`, `/explain` and `/marketalerts` are translated. `/score`, `/watchlist`, `/mimic` and most other replies are English only. On the website the main sections are translated, but the detail drawer, comparison and watchlist panels are not.
+
+The website was designed for a small experiment. This project has not been reviewed for wider public use.
+
+## Run it
+
+Use Node.js 22, the version in CI and the Dockerfile.
 
 ```bash
-git clone https://github.com/yourusername/stockwisepro-bot.git
+git clone https://github.com/bopoadz-del/stockwisepro-bot.git
 cd stockwisepro-bot
-npm install
-```
-
-### 2. Configure Environment
-
-```bash
+npm ci
 cp .env.example .env
 ```
 
-Edit `.env`:
+Then edit `.env`. Replace every sample value with your own, or leave it blank:
 
-```env
-TELEGRAM_BOT_TOKEN=your_token_from_botfather
-STOCKWISE_API_BASE_URL=https://your-api.com
-STOCKWISE_API_KEY=optional
-BOT_ADMIN_TELEGRAM_IDS=123456789
-DATA_DIR=./data
-ALERT_CHECK_INTERVAL_MINUTES=5
+- `SESSION_SECRET` is required. Make one with `openssl rand -base64 48`.
+- `TELEGRAM_BOT_TOKEN` comes from @BotFather. Leave it blank to run only the web server and API. Do not use a token that is already running somewhere else.
+- Leave `REDIS_URL` blank if you have no Redis server.
+- Leave `STOCKWISE_API_BASE_URL` blank if you have no StockWisePro API.
 
-# Public website URL — shown as a button in /start and /profile, and the
-# target of the Telegram → web auto-login link
-WEBSITE_URL=https://app.example.com
-# Signs the Telegram→web auto-login token (falls back to SESSION_SECRET)
-JWT_SECRET=change-me-to-a-random-string
-SESSION_SECRET=change-me-to-a-random-string
-# Live score feed / market data + news headlines
-FMP_API_KEY=optional_financial_modeling_prep_key
-BRAVE_API_KEY=optional_brave_search_key
+Start the bot and API on port 3000:
+
+```bash
+npm run dev                  # from the TypeScript source
+npm run build && npm start   # compiled
 ```
 
-### 3. Run
+Start the website for development on port 5173, in a second terminal. It calls the API on port 3000:
 
-**Development:**
 ```bash
+cd web
+npm ci
 npm run dev
 ```
 
-**Production:**
+Outside Docker the server does not serve the website, because it looks for the built files in `/app/web-dist`.
+
+### Docker
+
+The image contains the bot, the API and the built website:
+
 ```bash
-npm run build
-npm start
+npm run docker:build
+docker run --env-file .env -p 3000:3000 -v "$(pwd)/data:/app/data" stockwisepro-bot
 ```
 
-**Docker:**
+The image runs in production mode, so `WEBSITE_URL` must be set and its host must contain a dot. `localhost` is rejected; `http://127.0.0.1:3000` is accepted, but website sign-in does not last over plain HTTP in this mode. The `-p 3000:3000` assumes that `PORT` is 3000.
+
+`docker-compose up --build -d` starts the bot with a Redis server. `docker-compose.yml` publishes no port for the bot, so add `ports: ["3000:3000"]` to that service to reach the website.
+
+### Other deploy files
+
+- `infra/aws/deploy.sh`: creates or updates the AWS stack in `stockwise-bot-service.yaml`. It needs `IMAGE_TAG`, an image already pushed to the registry named in the script, and the secrets stored in AWS Parameter Store. The script names resources of one AWS account; change them for another. Run only one copy per Telegram token.
+- `render.yaml`: Render blueprint. Secrets are set in Render, not in the file.
+- `deploy/vps-setup.sh`: installs the bot as a systemd service on Ubuntu or Debian. It installs Node.js 20, not 22. It needs `/opt/stockwisepro-bot/.env` before the service can start, and it does not build the website.
+- `deploy/set-ollama-env.sh`: sets the Ollama variables on a Render service. Run `export SERVICE_NAME=<service>` first; the script fails without it.
+
+## Test it
+
 ```bash
-docker-compose up --build -d
+npm test                          # build, then the server suites
+cd web && npm ci && npm test      # website suite
 ```
 
----
+The current website lock file needs Node 22.22.2 or later. `npm run lint` in `web/` has no ESLint config in the repo to use.
 
-## 🤖 Bot Commands
+`test/final-comprehensive.js`, `test/render-integration.js` and `test/score-debug.js` are manual scripts that call live services. CI does not run them.
 
-| Command | Description |
-|---------|-------------|
-| `/start` | Welcome & register user |
-| `/search <ticker>` | Search stocks |
-| `/score <ticker>` | AI scoring + feedback buttons |
-| `/watchlist` | View watchlist |
-| `/watchlist_add <ticker>` | Add to watchlist |
-| `/watchlist_remove <id>` | Remove from watchlist |
-| `/portfolio` | View portfolio |
-| `/mimic` | Copy investor strategy (inline menu) |
-| `/experiment <formula>` | Run custom scoring formula |
-| `/alert <ticker> <above\|below> <price>` | Set price alert |
-| `/alerts` | View your alerts |
-| `/marketalerts` | Toggle big market-move push alerts |
-| `/insights [ticker]` | Market insights & score signal-accuracy |
-| `/explain <ticker>` | AI explanation of a ticker (needs Ollama) |
-| `/admin` | Usage stats (admin only) |
-| `/admin_export` | Download CSV analytics (admin only) |
-| `/admin_export_scores` | Download live score-history dataset CSV (admin only) |
-| `/profile` | View or set your profile (email — no password) |
-| `/language` | Switch language (English / العربية) |
-| `/help` | Show help |
+## Bot commands
 
----
+| Command | What it does |
+|---|---|
+| `/start`, `/help`, `/ping`, `/cancel` | Register, show help, check the bot, cancel a pending step |
+| `/search <ticker or name>` | Find a stock: StockWisePro, then Yahoo, Brave, DuckDuckGo |
+| `/score <ticker>` | Score, pillar breakdown, risk flags and feedback buttons |
+| `/weights`, `/weights_set <category> <value>` | Change your own scoring weights |
+| `/simulate <ticker> <days> [runs]` | Monte Carlo price simulation from two years of prices |
+| `/metrics <ticker>` | Volatility, Sharpe ratio, drawdown, value at risk |
+| `/news <ticker or topic>` | Headlines. Needs `BRAVE_API_KEY` |
+| `/dcf <ticker>`, `/insider <ticker>` | FMP valuation and insider trades. Need `FMP_API_KEY` |
+| `/watchlist`, `/watchlist_add <ticker>`, `/watchlist_remove <ticker>` | Your watchlist |
+| `/portfolio` | Your portfolio from the StockWisePro API |
+| `/mimic` | Pick an investor or a US Congress member, an ethics filter and an amount |
+| `/experiment` | Asks for a formula, such as `pe_ratio < 20 and debt_to_equity < 0.5` |
+| `/alert <ticker> <above\|below> <price>`, `/alerts` | Price alerts. Need the StockWisePro API |
+| `/marketalerts` | Turn big-move alerts on or off |
+| `/insights [ticker]`, `/explain <ticker>` | Recorded history, and a model-written summary of it |
+| `/profile [email]`, `/language` | Your email and language |
+| `/alpaca` | Alpaca account summary. Read-only, needs Alpaca keys |
+| `/admin`, `/admin_export`, `/admin_export_scores`, `/admin_export_weights`, `/admin_learning`, `/admin_export_misses` | Admins only |
 
-## 🌐 Localization (Arabic / English)
+You can also send plain text or a portfolio screenshot. `/mimic` lists six investors and the first four Congress members from `data/congress_traders.json`.
 
-Both the Telegram bot and the web app ship with full **English + Arabic** support.
+## Web API
 
-- **Bot** — Users pick a language with `/language` (or `/lang`). The choice is stored
-  per-user in the `users.language` column and applied to every reply. Translations live
-  in `src/i18n/`.
-- **Web** — A language toggle in the navbar switches between English and Arabic. Arabic
-  flips the entire UI to **RTL** (`dir="rtl"`) and loads an Arabic-friendly font. The
-  selection persists in `localStorage` and is auto-detected from the browser locale on
-  first visit. Translations live in `web/src/i18n/translations.ts`, wired through
-  `web/src/contexts/LanguageContext.tsx`.
+Everything is under `/api`, plus `GET /health`.
 
----
+- Stocks: `GET /stocks/search`, `/stocks/quote/:ticker`, `/stocks/quotes`, `/stocks/metrics/:ticker`, `/stocks/trending`, `/stocks/screener`, `/stocks/indices`, `/stocks/historical/:ticker`, `/stocks/:ticker`, `/scores/:ticker`
+- Live feed: `GET /live/feed`, `/live/history`, `/live/insights`, `/live/insights/explain`
+- Portfolios: `GET /investors`, `POST /portfolio/mimic`, `POST /experiments`, `POST /screenshots`
+- Accounts: `/auth/...`, `/watchlist`, `/alerts`
+- WhatsApp: `POST /whatsapp`, a Twilio webhook that answers in TwiML
 
-## 👤 Profiles & Sign-in
+## Configuration
 
-Frictionless, email-only profiles shared between the bot and the website — **no password,
-no confirmation, no verification**.
+Names only. `src/config.ts` reads most of them.
 
-- **Bot** — A profile is auto-created on `/start`. `/profile` shows your email, language,
-  and alert status; `/profile you@email.com` sets your email. No confirmation step.
-- **Web** — The auth modal asks for an email (and optional name) only. `POST /api/auth/email`
-  upserts a `web_users` row (with no usable password) and starts the session.
-- **Telegram → Web auto-login** — Starting the bot links a web profile (`web_users.telegram_id`).
-  The `/start` and `/profile` **Visit Website** buttons carry a short-lived signed JWT
-  (`?tg=<token>`); the site redeems it via `POST /api/auth/telegram`, opening a session for
-  the **same profile**, then strips the token from the URL. The token is signed with
-  `JWT_SECRET` (falls back to `SESSION_SECRET`) — the bot and web run in one process.
+- Required: `SESSION_SECRET` (or `JWT_SECRET`), and `WEBSITE_URL` in production
+- Bot: `TELEGRAM_BOT_TOKEN`, `BOT_ADMIN_TELEGRAM_IDS`, `ALERT_CHECK_INTERVAL_MINUTES` (default 5)
+- Server: `PORT` (default 3000), `HEALTH_PORT`, `DATA_DIR` (default `./data`), `WEB_CORS_ORIGINS`, `NODE_ENV`
+- StockWisePro API: `STOCKWISE_API_BASE_URL`, `STOCKWISE_API_KEY`, `STOCKWISE_BOT_USER_EMAIL`, `STOCKWISE_BOT_USER_PASSWORD`
+- Data: `FMP_API_KEY`, `BRAVE_API_KEY`, `DATABENTO_API_KEY`, `ALPACA_API_KEY`, `ALPACA_SECRET_KEY`, `ALPACA_PAPER`
+- Explanations: `OPENROUTER_API_KEY`, `OPENROUTER_MODEL` (default `openrouter/free`), then `OLLAMA_URL`, `OLLAMA_MODEL` (default `llama3.1`), `OLLAMA_API_KEY`
+- Limits: `FMP_DAILY_LIMIT` (default 230), `BRAVE_MONTHLY_LIMIT` (default 900)
+- Live feed: `LIVE_FEED_ENABLED` (default on), `LIVE_FEED_INTERVAL_MINUTES` (default 5)
+- Database: `SQLITE_JOURNAL_MODE` (default `WAL`; use `DELETE` on a network disk)
+- Cache: `REDIS_URL`, or `UPSTASH_REDIS_REST_URL` with `UPSTASH_REDIS_REST_TOKEN`. Web sessions use `REDIS_URL` only when Upstash is not set. Otherwise they stay in memory
+- Other: `GOOGLE_VISION_API_KEY`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `ALPACA_BROKER_MODE`, `TELEGRAM_SET_COMMANDS` (`false` leaves the bot's command menu as it is)
 
-> ⚠️ **Security note:** by design there is no verification anywhere, so anyone with a
-> profile's email or link token can sign in as that profile. This suits the ~50-user
-> experiment; add magic-link/OTP and short token expiry before a wider launch.
+## Data
 
----
-
-## 📡 Live Score Feed & Market Alerts
-
-A `node-cron` job (`src/services/livefeed.ts`) rotates to a new S&P-500-class ticker every
-minute, computes its OpenBox score + live quote, and:
-
-- **Records** a snapshot to the `score_history` table — the growing time-series that seeds
-  future RAG/ML work. Export it with `/admin_export_scores` or `GET /api/live/history`.
-- **Raises alerts** on big price moves — `notable` (≥3%), `big` (≥6%), `extreme` (≥10%),
-  enriched with a Brave news headline for big/extreme. Stored in `market_alerts`.
-- **Pushes** big/extreme moves to Telegram users who opted in via `/marketalerts` (localized).
-
-On the website, the hero card is a **live rotating score bubble** (colored by band, animated
-pillar bars) and a **floating alert bubble** (gold/green/red by severity) — both poll
-`GET /api/live/feed`.
-
-Live data needs `FMP_API_KEY` (Yahoo is the fallback) and `BRAVE_API_KEY` for headlines.
-
-### Insights (Phase 4 — RAG/ML foundation)
-
-`src/services/insights.ts` turns the accumulating dataset into answers, with no
-external model required:
-
-- **Signal accuracy** — for each ticker's time-ordered snapshots, it checks whether
-  a `buy` score (≥70) preceded a price rise and a `sell` score (<45) preceded a drop,
-  reporting an overall hit-rate. This directly measures *does the score predict moves?*
-- **Movers** — top score gainers/drops and the most-alerted tickers.
-- **Per-ticker context pack** — samples, score range/avg/trend, latest reading, and
-  recent alerts — the exact substrate a future LLM (RAG) generation step would consume.
-
-Exposed via `/insights [ticker]` on the bot, `GET /api/live/insights[?ticker=AAPL]`, and the
-**Market Insights** section on the website (after the market overview).
-The engine degrades gracefully while data is thin and sharpens as `score_history` grows.
-
-#### AI explanations (optional, via Ollama)
-
-The per-ticker context pack can be turned into a natural-language explanation by a **local
-[Ollama](https://ollama.com) server** — free, self-hosted, no per-token cost. Set `OLLAMA_URL`
-(e.g. `http://your-box:11434`) and optionally `OLLAMA_MODEL` (default `llama3.1`), then use
-`/explain <ticker>`. When `OLLAMA_URL` is unset or unreachable, the bot simply falls back to the
-deterministic `/insights` output. Ollama needs a real host (RAM/GPU) — run it on your own
-machine, not the small Render worker.
-
-> **Roadmap:** once `score_history` is rich, a training/fine-tuning lab (e.g. Tinker) can fit a
-> price-move model on the CSV export (`/admin_export_scores`). For the tabular score→move task a
-> classic gradient-boosted model is the better fit; reserve LLM fine-tuning for language tasks.
-
----
-
-## 📊 Analytics
-
-Every interaction is stored in `data/bot_analytics.db`:
-
-- **users** — Telegram ID, username, join date
-- **analytics_events** — Command, ticker, input, API latency, success/error
-- **feedback** — Thumbs up/down on scores
-- **price_alerts** — Active and triggered alerts
-
-### Exporting Data
-
-Admins can run `/admin_export` in Telegram to get a CSV, or query directly:
+Users, commands, feedback, alerts, chat messages and score history are kept in `bot_analytics.db` inside `DATA_DIR`. Admins can export commands, scores, weights and missed chat messages as CSV from Telegram, or query the file:
 
 ```bash
 sqlite3 data/bot_analytics.db \
   "SELECT command, COUNT(*) FROM analytics_events GROUP BY command;"
 ```
 
----
+## Layout
 
-## 🔄 Redeployment Checklist
+```
+src/index.ts             starts the web server, then the bot and scheduled jobs
+src/commands/            one file per bot command
+src/services/openbox/    the scoring engine, ethics filter and verdict rule
+src/services/            live feed, alerts, insights, mimic, screenshot reading
+src/api/                 clients for Yahoo, FMP, Brave, DuckDuckGo, Databento, Alpaca, StockWisePro
+src/web/                 Express server, API routes, sign-in, WhatsApp webhook
+src/i18n/                bot translations
+web/                     website (React, Vite, Tailwind)
+data/                    stock list and investor rules
+infra/aws/               AWS template and deploy script
+test/                    server tests
+docs/                    design notes from April 2026; parts describe plans, not the code
+```
 
-1. `git clone` this repo
-2. `cp .env.example .env` and fill in new tokens/URLs
-3. `docker-compose up --build -d`
-4. Done. Analytics database is local to the container/host.
+## Licence
 
----
-
-## 🛣️ Roadmap
-
-- [ ] Full multi-step wizard scenes for complex flows
-- [ ] Two-way sync with StockWisePro user accounts (JWT linking)
-- [ ] A/B testing different scoring algorithms
-- [ ] Payment integration for premium alerts
-- [ ] Migrate SQLite → PostgreSQL when scaling beyond 1k users
-
----
-
-## 📝 License
-
-MIT
+`package.json` says MIT. The repo has no LICENSE file.
